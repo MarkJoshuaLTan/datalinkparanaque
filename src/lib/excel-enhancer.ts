@@ -50,8 +50,10 @@ export function writeEnhancedXLSX(
   fileName: string,
   enhancements: ExcelEnhancements = {}
 ): void {
-  const rawBuf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-  const zip = XLSX.CFB.read(new Uint8Array(rawBuf), { type: 'array' });
+  // The writer's 'array' mode builds a binary string byte by byte before
+  // returning an ArrayBuffer. 'buffer' keeps the ZIP in bytes in the browser.
+  const rawBuf: Uint8Array = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const zip = XLSX.CFB.read(rawBuf, { type: 'array' });
 
   const { tables = [], freezes = [] } = enhancements;
 
@@ -62,7 +64,7 @@ export function writeEnhancedXLSX(
     const entry = XLSX.CFB.find(zip, sheetPath);
     if (!entry || !entry.content) continue;
 
-    let xml = textDecoder.decode(new Uint8Array(entry.content as any));
+    let xml = textDecoder.decode(entry.content);
     const xSplit = freeze.xSplit || 0;
     const ySplit = freeze.ySplit || 0;
     const topLeftCol = encodeCol(xSplit);
@@ -88,7 +90,7 @@ export function writeEnhancedXLSX(
       );
     }
 
-    entry.content = Array.from(textEncoder.encode(xml)) as any;
+    entry.content = textEncoder.encode(xml);
     entry.size = entry.content.length;
   }
 
@@ -141,9 +143,9 @@ export function writeEnhancedXLSX(
     const relTag = `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table${tableId}.xml"/>`;
     const existingRels = XLSX.CFB.find(zip, relsPath);
     if (existingRels && existingRels.content) {
-      let relsXml = textDecoder.decode(new Uint8Array(existingRels.content as any));
+      let relsXml = textDecoder.decode(existingRels.content);
       relsXml = relsXml.replace('</Relationships>', `${relTag}</Relationships>`);
-      existingRels.content = Array.from(textEncoder.encode(relsXml)) as any;
+      existingRels.content = textEncoder.encode(relsXml);
       existingRels.size = existingRels.content.length;
     } else {
       const relsXml =
@@ -153,7 +155,7 @@ export function writeEnhancedXLSX(
     }
 
     // Update sheet XML: select first data row inside table so overscrolling immediately pins headers, and attach <tableParts>
-    let sheetXml = textDecoder.decode(new Uint8Array(sheetEntry.content as any));
+    let sheetXml = textDecoder.decode(sheetEntry.content);
     const firstDataCell = `A${tbl.headerRow + 1}`;
     if (sheetXml.includes('<sheetView workbookViewId="0"/>')) {
       sheetXml = sheetXml.replace(
@@ -174,7 +176,7 @@ export function writeEnhancedXLSX(
       );
     }
 
-    sheetEntry.content = Array.from(textEncoder.encode(sheetXml)) as any;
+    sheetEntry.content = textEncoder.encode(sheetXml);
     sheetEntry.size = sheetEntry.content.length;
   }
 
@@ -182,15 +184,15 @@ export function writeEnhancedXLSX(
   if (contentTypeOverrides.length > 0) {
     const ctEntry = XLSX.CFB.find(zip, '/[Content_Types].xml');
     if (ctEntry && ctEntry.content) {
-      let ctXml = textDecoder.decode(new Uint8Array(ctEntry.content as any));
+      let ctXml = textDecoder.decode(ctEntry.content);
       ctXml = ctXml.replace('</Types>', `${contentTypeOverrides.join('')}</Types>`);
-      ctEntry.content = Array.from(textEncoder.encode(ctXml)) as any;
+      ctEntry.content = textEncoder.encode(ctXml);
       ctEntry.size = ctEntry.content.length;
     }
   }
 
-  const outBuf = XLSX.CFB.write(zip, { type: 'array', fileType: 'zip' });
-  const blob = new Blob([new Uint8Array(outBuf)], {
+  const outBuf: Uint8Array<ArrayBuffer> = XLSX.CFB.write(zip, { type: 'array', fileType: 'zip' });
+  const blob = new Blob([outBuf], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
   const url = URL.createObjectURL(blob);
